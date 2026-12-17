@@ -24,7 +24,7 @@ export class ReadOnlyLibraryDefinitionError extends Error {
 function libraryDefinitionOwner(graph: SceneGraph, nodeId: string): SceneNode | undefined {
   let node = graph.getNode(nodeId)
   while (node) {
-    if (node.librarySource?.readOnly) return node
+    if (node.librarySource?.readOnly && node.type !== 'INSTANCE') return node
     node = node.parentId ? graph.getNode(node.parentId) : undefined
   }
   return undefined

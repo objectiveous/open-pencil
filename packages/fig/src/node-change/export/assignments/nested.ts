@@ -174,12 +174,15 @@ export function nestedPropertyAssignments(
   context: SceneNodeToKiwiContext,
   owner: SceneNode,
   nested: SceneNode,
-  localIdCounter: { value: number }
+  localIdCounter: { value: number },
+  writtenAssignments?: Set<string>
 ) {
   const source = nestedSource(context.graph, owner, nested)
   const frames = slotFrames(context.graph, nested)
   return compact(
     Object.entries(nested.componentPropertyAssignments).map(([propertyId, value]) => {
+      const key = `${nested.id}\0${propertyId}`
+      if (writtenAssignments?.has(key)) return null
       const definition = context.componentPropertyDefinitionsById.get(propertyId)
       if (!definition) return null
       if (definition.type === 'SLOT') {
@@ -192,7 +195,9 @@ export function nestedPropertyAssignments(
             : definition.defaultValue
         if (value === shown) return null
       }
-      return componentPropAssignment(context, nested, propertyId, value, localIdCounter)
+      const assignment = componentPropAssignment(context, nested, propertyId, value, localIdCounter)
+      if (assignment) writtenAssignments?.add(key)
+      return assignment
     })
   )
 }

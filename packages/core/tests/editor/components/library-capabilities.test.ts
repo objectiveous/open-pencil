@@ -5,7 +5,11 @@ import {
   getNodeEditCapability,
   ReadOnlyLibraryDefinitionError
 } from '@open-pencil/core'
+import { renderJSX } from '@open-pencil/core/design-jsx'
 import { FigmaAPI } from '@open-pencil/core/figma-api'
+import { exportFigFile, parseFigFile, populateAllFigPages } from '@open-pencil/core/io/formats/fig'
+import { createLibraryRevision, materializeLibraryAsset } from '@open-pencil/core/library'
+import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import { SceneGraph } from '@open-pencil/scene-graph'
 
 import { updateNode } from '#core/tools/modify'
@@ -111,5 +115,72 @@ describe('library definition capabilities', () => {
     if (!nestedProxy || !otherIconProxy) throw new Error('Expected proxies')
     expect(() => nestedProxy.swapComponent(otherIconProxy)).toThrow(ReadOnlyLibraryDefinitionError)
     expect(graph.getNode(nested.id)?.componentId).toBe(icon.id)
+  })
+
+  test('keeps instances of library components and their slot contents editable after reopening', async () => {
+    await initCodec()
+    const lib = new SceneGraph()
+    const libPage = lib.getPages()[0]
+    const card = lib.createNode('COMPONENT', libPage.id, {
+      name: 'Card',
+      componentKey: 'card',
+      width: 120,
+      height: 80
+    })
+    lib.createNode('RECTANGLE', card.id, { name: 'Background', width: 120, height: 80 })
+    const sheet = lib.createNode('COMPONENT', libPage.id, {
+      name: 'Sheet',
+      componentKey: 'sheet',
+      width: 400,
+      height: 300,
+      componentPropertyDefinitions: [
+        { id: '0:10', name: 'Screens', type: 'SLOT', defaultValue: '' }
+      ]
+    })
+    lib.createNode('FRAME', sheet.id, {
+      name: 'Screens',
+      width: 360,
+      height: 260,
+      componentPropertyReferences: [{ propertyId: '0:10', field: 'SLOT_CONTENT' }]
+    })
+
+    const revision = await createLibraryRevision({
+      libraryId: 'design-system',
+      name: 'Design system',
+      graph: lib
+    })
+    const doc = new SceneGraph()
+    const page = doc.getPages()[0]
+    const matSheet = materializeLibraryAsset(doc, revision, 'sheet')
+    const matCard = materializeLibraryAsset(doc, revision, 'card')
+    await renderJSX(
+      doc,
+      `<Instance componentId="${matSheet.componentId}" name="My Sheet"><Instance componentId="${matCard.componentId}" name="State 1" /></Instance>`,
+      { parentId: page.id }
+    )
+
+    const reopened = await parseFigFile((await exportFigFile(doc)).slice().buffer)
+    populateAllFigPages(reopened)
+    const reopenedCard = [...reopened.getAllNodes()].find((node) => node.name === 'State 1')
+    const reopenedBg = [...reopened.getAllNodes()].find(
+      (node) =>
+        node.name === 'Background' &&
+        reopenedCard &&
+        reopened.isDescendant(node.id, reopenedCard.id)
+    )
+    if (!reopenedCard || !reopenedBg) throw new Error('Expected reopened card and background')
+
+    expect(getNodeEditCapability(reopened, reopenedCard.id)).toEqual({ editable: true })
+    expect(getNodeEditCapability(reopened, reopenedBg.id)).toEqual({ editable: true })
+    // Even if an instance carries librarySource metadata directly, it is not a definition owner.
+    reopened.updateNode(reopenedCard.id, {
+      librarySource: {
+        identity: { libraryId: 'design-system', assetKey: 'card', revisionId: 'r1' },
+        sourceNodeId: 'source',
+        readOnly: true
+      }
+    })
+    expect(getNodeEditCapability(reopened, reopenedCard.id)).toEqual({ editable: true })
+    expect(getNodeEditCapability(reopened, reopenedBg.id)).toEqual({ editable: true })
   })
 })

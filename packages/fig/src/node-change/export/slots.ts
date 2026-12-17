@@ -56,6 +56,9 @@ function ownedSlotFrame(
   return visit(instance)
 }
 
+/** Slot content frames already written into a given sink, by frame node ID. */
+const writtenSlotFrames = new WeakMap<KiwiNodeChange[], Map<string, GUID>>()
+
 /**
  * Figma keeps an instance's slot content as a frame on the internal canvas, marked as slot
  * content, and assigns the slot property that frame's GUID. Its records go to
@@ -72,6 +75,9 @@ export function slotContentAssignment(
   const sink = context.slotContentRecords
   const frame = ownedSlotFrame(context, instance, propertyId)
   if (!sink || !frame) return null
+  let written = writtenSlotFrames.get(sink)
+  const existing = written?.get(frame.id)
+  if (existing) return { defID, varValue: slotContentValue(existing) }
   const records = context.sceneNodeToKiwi(
     frame,
     { ...DEFAULT_SLOT_CONTENT },
@@ -83,6 +89,11 @@ export function slotContentAssignment(
   if (!root?.guid) return null
   markSlotContent(root)
   appendAll(sink, records)
+  if (!written) {
+    written = new Map()
+    writtenSlotFrames.set(sink, written)
+  }
+  written.set(frame.id, root.guid)
   return { defID, varValue: slotContentValue(root.guid) }
 }
 

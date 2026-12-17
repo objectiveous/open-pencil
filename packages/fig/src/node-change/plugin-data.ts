@@ -249,6 +249,7 @@ export function extractPluginData(nc: NodeChange): PluginDataEntry[] {
 }
 
 export function extractLibrarySource(nc: NodeChange): SceneNode['librarySource'] {
+  if (nc.type === 'INSTANCE') return null
   return readNodeChangePluginData(nc, librarySource) ?? null
 }
 

@@ -1,13 +1,16 @@
 import { describe, expect, test } from 'bun:test'
 
+import { exportFigFile, parseFigFile, populateAllFigPages } from '@open-pencil/core/io/formats/fig'
 import {
   createLibraryRevision,
   materializeLibraryAsset,
   updateLibraryDefinitions
 } from '@open-pencil/core/library'
+import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import { hasInstanceOverride, recordInstanceOverride } from '@open-pencil/scene-graph/instances'
 import { getInstanceOverride } from '@open-pencil/scene-graph/instances/overrides'
+import { claimSlotContent, slotScope } from '@open-pencil/scene-graph/slots'
 
 /** A library whose button holds an icon instance, a label and two notes, with two icon components. */
 function library() {
@@ -168,5 +171,66 @@ describe('updating library definitions keeps the overrides of their instances', 
     )
     expect(graph.getChildren(instance).map((node) => node.name)).toEqual(['Icon', 'Label', 'Note'])
     expect(graph.getNode(instance)?.instanceOverrides.descendants.size).toBe(0)
+  })
+
+  test('keeps filled nested slot content across three library updates, saving and reopening each time', async () => {
+    await initCodec()
+    const source = new SceneGraph()
+    const sourcePage = source.getPages()[0]
+    const slotId = '0:4197'
+    const inner = source.createNode('COMPONENT', sourcePage.id, {
+      name: 'Panel',
+      componentKey: 'panel',
+      width: 200,
+      height: 200,
+      componentPropertyDefinitions: [
+        { id: slotId, name: 'Content', type: 'SLOT', defaultValue: '' }
+      ]
+    })
+    source.createNode('FRAME', inner.id, {
+      name: 'Panel Content',
+      width: 180,
+      height: 180,
+      componentPropertyReferences: [{ propertyId: slotId, field: 'SLOT_CONTENT' }]
+    })
+    const outer = source.createNode('COMPONENT', sourcePage.id, {
+      name: 'Window',
+      componentKey: 'window',
+      width: 400,
+      height: 400
+    })
+    source.createInstance(inner.id, outer.id, { name: 'Inspector' })
+
+    const first = await revisionOf(source)
+    let doc = new SceneGraph()
+    const docPage = doc.getPages()[0]
+    const { componentId } = materializeLibraryAsset(doc, first, 'window')
+    const instance = doc.createInstance(componentId, docPage.id, { name: 'App Window' })
+    if (!instance) throw new Error('Expected the window instance')
+
+    const slot = [...doc.getAllNodes()].find(
+      (node) => node.name === 'Panel Content' && doc.isDescendant(node.id, instance.id)
+    )
+    if (!slot) throw new Error('Expected the nested slot frame')
+    const scope = slotScope(doc, slot.id)
+    if (scope?.kind !== 'slot') throw new Error('Expected slot scope')
+    claimSlotContent(doc, scope)
+    doc.createNode('RECTANGLE', slot.id, { name: 'Inspector Card', width: 80, height: 40 })
+
+    // Initial save and reopen before library updates.
+    doc = await parseFigFile((await exportFigFile(doc)).slice().buffer)
+    populateAllFigPages(doc)
+
+    for (const width of [420, 440, 460]) {
+      source.updateNode(outer.id, { width })
+      const next = await revisionOf(source)
+      updateLibraryDefinitions(doc, next, { assetKeys: new Set(['window']) })
+      doc = await parseFigFile((await exportFigFile(doc)).slice().buffer)
+      populateAllFigPages(doc)
+      const reopenedWindow = [...doc.getAllNodes()].find((node) => node.name === 'App Window')
+      const reopenedCard = [...doc.getAllNodes()].find((node) => node.name === 'Inspector Card')
+      expect(reopenedWindow?.width).toBe(width)
+      expect(reopenedCard).toBeDefined()
+    }
   })
 })

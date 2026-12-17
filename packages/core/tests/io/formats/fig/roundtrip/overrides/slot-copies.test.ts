@@ -199,4 +199,16 @@ describe('a copy of a component that holds an instance with slot content', () =>
     )
     expect(slotContentCount(records)).toBe(await slotContentWithoutCopy())
   })
+
+  test('re-saving a reopened copy whose nested slot holds content writes each slot record once', async () => {
+    const graph = authored((editor, copy) => {
+      editor.graph.updateNode(find(editor.graph, copy.id, 'A').id, { visible: false })
+    })
+    const first = await reopen(graph)
+    const second = await reopen(first.reopened)
+    const copy = find(second.reopened, firstPage(second.reopened), 'Copy')
+    expect(find(second.reopened, copy.id, 'A').visible).toBe(false)
+    expect(find(second.reopened, copy.id, 'B').visible).toBe(true)
+    expect(slotContentCount(second.records)).toBe(slotContentCount(first.records))
+  })
 })

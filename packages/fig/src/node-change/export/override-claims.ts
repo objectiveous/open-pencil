@@ -234,6 +234,7 @@ function overrideClaim(
   claimed: Omit<ClaimInput, 'nodeFields'> & {
     records: Map<string, KiwiNodeChange>
     writeNodeFields: NodeFieldsWriter
+    writtenAssignments: Set<string>
   },
   field: string,
   path: GUID[],
@@ -258,7 +259,11 @@ function overrideClaim(
     return exportedSwapOverride(input.context, input.target, path, counter)
   const assignedPropertyId = overriddenAssignmentId(field)
   if (assignedPropertyId !== undefined) {
-    return assignmentOverride(input.context, input.target, assignedPropertyId, path, counter)
+    const key = `${input.target.id}\0${assignedPropertyId}`
+    if (claimed.writtenAssignments.has(key)) return undefined
+    const claim = assignmentOverride(input.context, input.target, assignedPropertyId, path, counter)
+    if (claim) claimed.writtenAssignments.add(key)
+    return claim
   }
   const binding = overriddenBindingField(field)
   const claim =
@@ -278,6 +283,13 @@ export function serializeRuntimePropertyOverrides(
   // A layer with several overridden fields is addressed once; the resolver keeps the GUIDs it makes.
   const targets = new Map<string, { target: SceneNode; path: GUID[] } | undefined>()
   const records = new Map<string, KiwiNodeChange>()
+  // An instance's own assignments are already written on its record; track emitted `(target, prop)`
+  // pairs so a property recorded in overrides and on the nested instance is never serialized twice.
+  const writtenAssignments = new Set<string>(
+    Object.keys(instance.componentPropertyAssignments).map(
+      (propertyId) => `${instance.id}\0${propertyId}`
+    )
+  )
   const findTarget = (targetId: string) => {
     const target = context.graph.getNode(targetId)
     if (!target || (target.id !== instance.id && !isDescendantOf(context, targetId, instance.id)))
@@ -304,7 +316,8 @@ export function serializeRuntimePropertyOverrides(
             target: resolved.target,
             value,
             records,
-            writeNodeFields
+            writeNodeFields,
+            writtenAssignments
           },
           field,
           resolved.path,
@@ -315,7 +328,7 @@ export function serializeRuntimePropertyOverrides(
     if (node.type === 'INSTANCE' && node.id !== instance.id) {
       const resolved = resolveTarget(node, node.id)
       const assignments = resolved
-        ? nestedPropertyAssignments(context, instance, node, localIdCounter)
+        ? nestedPropertyAssignments(context, instance, node, localIdCounter, writtenAssignments)
         : []
       if (resolved && assignments.length > 0)
         result.push({ guidPath: { guids: resolved.path }, componentPropAssignments: assignments })
