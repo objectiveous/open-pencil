@@ -1,4 +1,5 @@
 import type { Effect } from '@open-pencil/scene-graph'
+import { DEFAULT_GLASS } from '@open-pencil/scene-graph/constants'
 
 import { mapBlendMode } from './paints'
 import type { PenEffect, PenNode } from './schema'
@@ -19,6 +20,26 @@ function convertEffect(effect: PenEffect, ctx: VarContext): Effect | null {
       ...base,
       type: effect.type === 'blur' ? 'LAYER_BLUR' : 'BACKGROUND_BLUR',
       radius: resolveNumber(effect.radius, ctx)
+    }
+  }
+  if (effect.type === 'glass') {
+    const refraction =
+      effect.refraction === undefined
+        ? DEFAULT_GLASS.refraction
+        : Math.max(0, Math.min(1, resolveNumber(effect.refraction, ctx) / 20))
+    const depth =
+      effect.depth === undefined
+        ? DEFAULT_GLASS.depth
+        : Math.max(1, resolveNumber(effect.depth, ctx))
+    return {
+      ...base,
+      type: 'GLASS',
+      radius: Math.max(0, resolveNumber(effect.blur, ctx)),
+      glass: {
+        ...DEFAULT_GLASS,
+        refraction,
+        depth
+      }
     }
   }
   if (effect.type !== 'shadow') return null

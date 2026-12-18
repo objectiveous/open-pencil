@@ -40,6 +40,41 @@ describe('parsePenFile — effects', () => {
     expect(inner).toMatchObject({ type: 'INNER_SHADOW', radius: 6, visible: false })
   })
 
+  test('reads glass effects with refraction, depth, and blur', () => {
+    const [glass, clamped, disabled] = effectsOf([
+      { type: 'glass', tint: '#111110b8', refraction: 12, depth: 5, blur: 5 },
+      { type: 'glass', refraction: 40, depth: 0, blur: 8 },
+      { type: 'glass', enabled: false }
+    ])
+    expect(glass).toMatchObject({
+      type: 'GLASS',
+      visible: true,
+      radius: 5,
+      glass: {
+        refraction: 0.6,
+        depth: 5
+      }
+    })
+    expect(clamped).toMatchObject({
+      type: 'GLASS',
+      visible: true,
+      radius: 8,
+      glass: {
+        refraction: 1,
+        depth: 1
+      }
+    })
+    expect(disabled).toMatchObject({
+      type: 'GLASS',
+      visible: false,
+      radius: 0,
+      glass: {
+        refraction: 0.5,
+        depth: 20
+      }
+    })
+  })
+
   test('skips shader effects', () => {
     expect(effectsOf({ type: 'shader', url: './fx.glsl' })).toEqual([])
   })

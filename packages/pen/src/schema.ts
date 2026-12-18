@@ -107,7 +107,10 @@ const effectSchema = v.looseObject({
   /** Written by older files; current pen.dev shadows have no spread. */
   spread: v.optional(numSchema),
   color: v.optional(strSchema),
-  blendMode: v.optional(strSchema)
+  blendMode: v.optional(strSchema),
+  refraction: v.optional(numSchema),
+  depth: v.optional(numSchema),
+  tint: v.optional(strSchema)
 })
 
 const sizeSchema = numSchema
